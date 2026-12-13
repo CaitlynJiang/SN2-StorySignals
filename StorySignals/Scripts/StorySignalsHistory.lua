@@ -91,7 +91,7 @@ function M.new(api)
     end
     local function add(b,asset,row)
         b.entries[asset],b.total=row,b.total+1
-        if b.storage=="save" and not try(append,filename,b.scope,asset,row) then
+        if not row.sessionOnly and b.storage=="save" and not try(append,filename,b.scope,asset,row) then
             b.storage="session"
             api.warn("local-history","Cannot append local cache. Keeping new bylines in memory.")
         end
@@ -111,7 +111,7 @@ function M.new(api)
                 if not b.entries[asset] then
                     local ps=online(row.id,early.scope)
                     local id=ps and playerId(ps,key) or "-"
-                    add(b,asset,{name=row.name,tint=row.tint,id=id})
+                    add(b,asset,{name=row.name,tint=row.tint,id=id,sessionOnly=row.sessionOnly})
                 end
             end
             for asset,p in pairs(early.pending) do
@@ -155,10 +155,10 @@ function M.new(api)
         end
         return active
     end
-    local function finish(b,asset,ps,name)
+    local function finish(b,asset,ps,name,sessionOnly)
         local id=playerId(ps,b.scope) or "-"
         b.pending[asset]=nil
-        add(b,asset,{name=name,id=id,tint=api.playerTint(ps)})
+        add(b,asset,{name=name,id=id,tint=api.playerTint(ps),sessionOnly=sessionOnly})
     end
     local function record(asset,player,ticket)
         if not api.story[asset] or not alive(player) then return false end
@@ -177,10 +177,10 @@ function M.new(api)
             -- A stable source can outlive the HUD card. No UObject, guessed
             -- name or numeric player slot is kept for the late replication.
             local id=playerId(player,b.scope)
-            if id and not pending then b.pending[asset]={scope=b.scope,id=id} end
+            if id and not pending then b.pending[asset]={scope=b.scope,id=id,sessionOnly=ticket and ticket.sessionOnly} end
             return false
         end
-        finish(b,asset,player,name)
+        finish(b,asset,player,name,(ticket and ticket.sessionOnly) or (pending and pending.sessionOnly))
         return true
     end
     local function refresh()
@@ -189,7 +189,7 @@ function M.new(api)
         for asset,p in pairs(b.pending) do
             local ps=online(p.id,p.scope)
             local name=ps and try(playerName,ps)
-            if name then finish(b,asset,ps,name) end
+            if name then finish(b,asset,ps,name,p.sessionOnly) end
         end
         return b
     end

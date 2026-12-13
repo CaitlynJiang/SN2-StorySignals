@@ -118,6 +118,14 @@ first.name=""
 assert(not saved.record("known",first))
 info.SonarPlayerId,first.name="private-First","Restored"
 assert(saved.lookup("known").name=="Restored" and not disk:find("private-"))
+-- Experimental bylines must not be appended or recovered on a fresh instance.
+setSave(10,10)
+prior=disk
+local experiment=history.new(api)
+assert(experiment.record("known",first,{sessionOnly=true}))
+assert(experiment.lookup("known").name=="Restored" and prior==disk)
+assert(not history.new(api).lookup("known"))
+setSave(8,8)
 -- Disabling persistence must still isolate two saves on the same GameState.
 api.config.rememberBylines=false
 prior=disk
