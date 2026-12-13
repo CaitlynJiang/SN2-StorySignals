@@ -1,0 +1,24 @@
+# Local player history, game saves and diagnostics
+*.local.tsv*
+*.sav
+*.log
+*.dmp
+UE4SS_ObjectDump*.txt
+
+# Game assets and packaged builds
+*.pak
+*.ucas
+*.utoc
+*.uasset
+*.umap
+*.dll
+*.exe
+*.zip
+
+# Local environment
+.env
+.env.*
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
