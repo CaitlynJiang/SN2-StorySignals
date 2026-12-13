@@ -2,6 +2,8 @@
 -- This exercises our callback wiring with test doubles, NOT UE4SS or the game.
 package.path = "StorySignals/Scripts/?.lua;" .. package.path
 local calls,cmds,notifies,timers={}, {}, {}, {}
+local pretravel
+function RegisterLoadMapPreHook(f) pretravel=f end
 local allowBP=false
 local function valid(x)
     x.IsValid=function(self) return not self.dead end
@@ -114,6 +116,12 @@ assert(calls[native] and not calls[wp..'SetViewModel'])
 allowBP=true
 assert(calls[native].before()==nil)
 assert(calls[native].after()==nil)
+if rawget(_G,"SS_SIM_SIDE") then
+    return dofile("Tests/peer.lua")({
+        calls=calls,cmds=cmds,valid=valid,param=param,me=me,partner=partner,
+        vm=vm,render=render,flush=flush,world=world,label=label,event=event
+    })
+end
 w.ViewModel=vm(partner,4,'audio');flush();styled("test-other")
 assert(label.ColorAndOpacity.SpecifiedColor.G>label.ColorAndOpacity.SpecifiedColor.R)
 event('UpdatePlayerState')
@@ -194,7 +202,8 @@ render(vm(partner,4,'audio'));styled("test-other")
 event("OnExpired");label.txt=FText("new vanilla name");render(vm(me,2))
 assert(label.txt:ToString()=="new vanilla name" and label.vis==4)
 label.txt=FText("");label.vis=1;unmodified()
-assert(reads==0)
+assert(reads>0)
+reads=0
 -- Wrap a synthetic distance for one test only. Invalid requests never arm a test.
 cmds.ss_test(nil,{"-7"});render(vm(me,4,"audio"));unmodified()
 cmds.ss_test(nil,{"123"});cmds.ss_cancel();render(vm(me,4,"audio"));unmodified()
@@ -202,7 +211,10 @@ cmds.ss_test();render(vm(me,4,"audio"));styled("Dreamer");clear()
 -- Real mode uses a single reading, gated on both identity and world.
 local member=valid({World=world,PlayerId=partner.PlayerId,DistanceMeters=127.8,IsLocalPlayer=false})
 partner.member=member
-cmds.ss_distance(nil,{"on"})
+local report={}
+function report:Log(s) self.value=s end
+cmds.ss_status(nil,{},report)
+assert(report.value:find("distance=on",1,true))
 render(vm(me,4,"audio"));unmodified()
 render(vm(nil,4,"audio"));unmodified()
 render(vm(partner,4,"flora"));unmodified()
@@ -270,6 +282,11 @@ gradient.Brush.TintColor=cyan(0.2);rim.Width=5
 render(vm(me,4,"audio"));unmodified()
 assert(gradient.Brush.TintColor.SpecifiedColor.A==0.2 and rim.Width==5)
 assert(cmds.ss_status())
+dofile('Tests/source.lua')({
+    calls=calls,cmds=cmds,valid=valid,ref=ref,param=param,pc=pc,ps=ps,me=me,partner=partner,
+    vm=vm,render=render,flush=flush,event=event,unmodified=unmodified,styled=styled,clear=clear,
+    travel=pretravel,world=world,w=w
+})
 dofile('Tests/history.lua')
 local run=dofile('Tests/detail.lua')
 run({calls=calls,cmds=cmds,valid=valid,ref=ref,param=param,pc=pc,ps=ps,me=me,partner=partner,

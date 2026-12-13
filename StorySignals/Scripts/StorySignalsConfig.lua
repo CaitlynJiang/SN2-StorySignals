@@ -6,6 +6,6 @@ return {
     colorFrame = true, -- reuse the outline gradient and the rounded border only
     showByline = true, -- visible in story entry details, independent of HUD styling
     rememberBylines = true, -- local display names + tint, only for verified host saves
-    showDistance = false, -- opt in with ss_distance on for the current session
+    showDistance = true, -- ss_distance off hides it for the current session
     diagnostics = true, -- reason codes only, no player names or entry text
 }

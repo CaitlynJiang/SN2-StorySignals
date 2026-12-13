@@ -1,4 +1,4 @@
--- Story Signals 0.2.1 | Local UE4SS mod for Subnautica 2.
+-- Story Signals 0.2.2 | Co-op test build for Subnautica 2.
 -- Public interface only. Never loads soft assets, edits a save or consumes an event.
 local helpers = require("UEHelpers")
 local story = require("StorySignalsEntries")
@@ -8,7 +8,7 @@ local PATH = "/Game/Blueprints/UI/HUD/Notifications/WBP_Notification.WBP_Notific
 local SYSTEM = "/Script/UWENotifications.UWENotificationSystemViewModel:"
 local PREFIX = "[StorySignals] "
 local states, hooks, warned = {}, {}, {}
-local detail
+local detail,sources
 local armed, sweepPending, count = false, false, 0
 local sampleMeters, showDistance = nil, config.showDistance == true
 local lastEvent = "none"
@@ -49,7 +49,7 @@ end
 local function isStory(vm)
     local asset = deref(vm.DataAsset)
     local path = assetPath(vm.DataAsset, asset)
-    if path and story[path] then return true, "catalog", path end
+    if path and story[path] then return true, "catalog", path, asset end
     -- Some flora and corals also have Dialogue. Audio alone is not a story flag.
     if path then return false, "other-entry" end
     return false, "no-entry"
@@ -108,11 +108,18 @@ local function resolve(widget, vm, state)
         local tint, typeName = playerTint(me)
         return {name=withDistance("Dreamer",state.sample), tint=tint}, "solo-test/" .. typeName
     end
-    local eligible, reason, path = isStory(vm)
+    local eligible, reason, path, asset = isStory(vm)
     if not eligible then return nil, reason end
     if not me then return nil, "no-local-player" end
-    local player = deref(vm.Instigator)
-    if not player then return nil, "no-instigator" end
+    local player, origin
+    if sources then
+        local ok,p,where=pcall(sources.resolve,vm,state,path,asset,me)
+        if ok then player,origin=p,where
+        else warn("attribution","Source probe unavailable. Using native field only.") end
+    end
+    if not origin then player,origin=deref(vm.Instigator),"vm" end
+    if not player then return nil, origin=="vm" and "no-instigator" or origin end
+    if origin~="vm" then reason=origin end
     if not try(function() return player:IsA("/Script/Engine.PlayerState") end) then
         return nil, "not-player"
     end
@@ -124,7 +131,8 @@ local function resolve(widget, vm, state)
     -- Use the notification's own source, never the recipient or the nearest diver.
     -- Self discoveries are credited in the PDA but keep the native HUD.
     if detail and not state.credited then
-        state.ticket=state.ticket or {}
+        -- Only the original VM path writes new credits to the local cache.
+        state.ticket=state.ticket or {sessionOnly=origin~="vm"}
         state.credited=try(detail.record,path,player,state.ticket)==true
         if state.ticket.stale then return nil,"source-changed" end
     end
@@ -316,6 +324,7 @@ local function inspect(w, supplied, source)
         end
     end
     if state.kind~=4 then trace(state,"vanilla"); return end
+    if source=="sweep" and state.checkedSource then state.sourceDeferred=true end
     local style, reason=state.style,state.reason
     if not style then style,reason=resolve(w,vm,state) end
     if not style then
@@ -359,6 +368,7 @@ if config.showByline then
     if ok then detail=instance else warn("pda-load","PDA disabled: "..tostring(instance)) end
 end
 local function bindWidgets()
+    if sources then try(sources.refresh) end
     hookOnce(PATH..":SetViewModel",function(self,param)
         safeInspect(self:get(),try(function() return param:get() end),"set")
     end)
@@ -390,30 +400,59 @@ local function onPlayerName()
     end
     if detail then try(detail.nameChanged) end
 end
-local function onStart() bindWidgets() end
+local function onStart(stage)
+    return function(_,data)
+        bindWidgets()
+        if sources then sources.before(stage,data) end
+    end
+end
 local function onPost() queueSweep() end
+local function bindSources()
+    -- bootstrap is retried after 3.5 s. All hooks must share one evidence store.
+    if sources then return end
+    local ok,instance=pcall(function()
+        return require("StorySignalsSource").new({
+            helpers=helpers,story=story,config=config,alive=alive,try=try,addr=addr,
+            deref=deref,assetPath=assetPath,hash=require("StorySignalsIdentity").digest,
+            warn=warn,log=log,hook=hookOnce,sweep=queueSweep
+        })
+    end)
+    if ok then
+        sources=instance
+        if not pcall(sources.bind) then warn("source-bind","Some co-op probes unavailable.") end
+    else warn("source-load","Source module unavailable. Using native field only.") end
+end
 local function bootstrap()
     bindWidgets()
+    bindSources()
     hookOnce("/Script/Engine.PlayerState:OnRep_PlayerName",noOverride,onPlayerName)
-    hookOnce(SYSTEM.."OnNotificationStarted",onStart,onPost)
-    hookOnce(SYSTEM.."ShowNotification",onStart,onPost)
-    hookOnce("/Script/UWENotifications.UWENotificationComponent:ClientNotify",noOverride,onPost)
+    hookOnce(SYSTEM.."OnNotificationStarted",onStart("start"),onPost)
+    hookOnce(SYSTEM.."ShowNotification",onStart("show"),onPost)
+    hookOnce("/Script/UWENotifications.UWENotificationComponent:ClientNotify",onStart("client"),onPost)
 end
 local function status()
+    if sources then try(sources.refresh) end
     local num=0
     for _ in pairs(hooks) do num=num+1 end
-    return "v0.2.1  hooks="..num.."  seen="..count.."  test="..(armed and "armed" or "off").."  distance="..(showDistance and "on" or "off").."  last="..lastEvent
+    return "v0.2.2  hooks="..num.."  seen="..count.."  test="..(armed and "armed" or "off").."  distance="..(showDistance and "on" or "off").."  last="..lastEvent
 end
 local function command(name,run)
     local ok=pcall(RegisterConsoleCommandHandler,name,function(_,params,ar)
         local line=run(params or {})
         log(line)
-        if ar then try(function() ar:Log(PREFIX..line) end) end
+        if ar then try(function()
+            for part in line:gmatch("[^\r\n]+") do ar:Log(PREFIX..part) end
+        end) end
         return true
     end)
     if not ok then warn("cmd-"..name,"Console command unavailable: "..name) end
 end
 command("ss_status",function() return status() end)
+command("ss_trace",function()
+    if not sources then return "Source module unavailable." end
+    if not config.diagnostics then return "Diagnostics disabled." end
+    return sources.report()
+end)
 command("ss_test",function(params)
     local n=tonumber(params[1])
     if params[2] or (params[1] and (not n or n<1 or n>99999 or n%1~=0)) then
@@ -439,7 +478,7 @@ command("ss_cancel",function()
 end)
 ExecuteInGameThread(function()
     bootstrap()
-    log("Loaded "..status().." | ss_test, ss_cancel, ss_status, ss_distance, ss_pda")
+    log("Loaded "..status().." | ss_test, ss_cancel, ss_status, ss_distance, ss_pda, ss_trace")
 end)
 -- The notification BP may first be loaded after the game enters a world.
 try(NotifyOnNewObject,"/Script/UWENotifications.UWENotificationViewModel",function()
