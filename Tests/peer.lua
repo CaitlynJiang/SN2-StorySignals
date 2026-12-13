@@ -7,11 +7,30 @@ return function(t)
     a.PlayerId,b.PlayerId=401,402
     t.world.id=amHost and 301 or 302
     local helpers=require("UEHelpers")
+    local out={}
+    local function world() return t.world end
+    local function controller(ps,isLocal)
+        return t.valid({id=500+ps.id,PlayerState=ps,GetWorld=world,
+            IsLocalPlayerController=function() return isLocal end,
+            ClientMessage=function(_,msg) out[#out+1]=msg end})
+    end
+    local pc1,pc2=controller(a,amHost),controller(b,not amHost)
+    local third
+    function a:GetOwner() return pc1 end
+    function b:GetOwner() return pc2 end
+    function FName(s) return s end
+    local oldList=FindAllOf
+    function FindAllOf(n)
+        if n=="PlayerController" or n=="BP_SN2PlayerController_C" then return {pc1,pc2} end
+        return oldList(n)
+    end
+    helpers.GetPlayerController=function() return amHost and pc1 or pc2 end
     local state=t.valid({id=82,HasAuthority=function() return amHost end,
         GetFullName=function() return "GameState /Game/Test" end,
         IsA=function(_,cls) return cls=="/Script/Engine.GameStateBase" end})
+    state.GetWorld=world
     helpers.GetGameStateBase=function() return state end
-    helpers.GetAllPlayerStates=function() return {a,b} end
+    helpers.GetAllPlayerStates=function() return {a,b,third} end
     local entry="/Game/Data/DatabankEntry/DA_DataBankEntry_StayInside_QuartzChip"
     local goalPath=assert(require("StorySignalsGoals")[entry])
     local g=t.valid({id=240,GetFullName=function() return "UWEStoryGoal "..goalPath end,
@@ -38,8 +57,24 @@ return function(t)
         return ar.msg
     end
     return function(evt,who)
-        local ps=who=="host" and a or who=="client" and b or nil
-        if evt=="pickup" then
+        local ps=who=="host" and a or who=="client" and b or who=="third" and third or nil
+        if evt=="pop" then return table.remove(out,1)
+        elseif evt=="third" then
+            third=t.valid({id=25,PlayerId=403,GetWorld=world,IsA=a.IsA,GetPlayerColor=a.GetPlayerColor,
+                PlayerColor=a.PlayerColor,name="Fin",GetPlayerName=a.GetPlayerName,GetTeamMemberViewModel=a.GetTeamMemberViewModel,
+                member=t.valid({IsLocalPlayer=false,World=t.world,PlayerId=403,DistanceMeters=tonumber(who)})})
+            local pc3=controller(third,false)
+            function third:GetOwner() return pc3 end
+        elseif evt=="wire" then
+            hook("/Script/Engine.PlayerController:ClientMessage",amHost and pc1 or pc2,FText(who))
+        elseif evt=="meters" then
+            a.member=t.valid({IsLocalPlayer=false,World=t.world,PlayerId=401,DistanceMeters=tonumber(who)})
+        elseif evt=="cmd" then
+            local ar={msg=""}
+            function ar:Log(s) self.msg=self.msg..s end
+            t.cmds[who](nil,{},ar)
+            return ar.msg
+        elseif evt=="pickup" then
             assert(amHost,"server-only event delivered to guest")
             local item=t.valid({["StoryGoal to unlock"]=g,GetWorld=function() return t.world end})
             local function actor(c)
