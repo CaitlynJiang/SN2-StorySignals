@@ -46,6 +46,16 @@ When a notification directly identifies the finder on a verified host or solo sa
 
 To disable disk history, set `rememberBylines = false` in [StorySignalsConfig.lua](StorySignals/Scripts/StorySignalsConfig.lua) and restart the game. To clear saved credits, close the game and delete only the local TSV file.
 
+## TODO
+
+- [ ] Send discovery messages only to guests running Story Signals.
+
+## To test
+
+- [ ] Swap pickup roles and verify the guest's notification and PDA credit.
+- [ ] Check distances between two guests in a three-player session.
+- [ ] Check what a guest without the mod sees when a teammate finds a log.
+
 ## Run the tests
 
 From the repository root, run `lua Tests/mock.lua` with Lua 5.4 or 5.5 for HUD, PDA and save tests. With Python and [lupa](https://pypi.org/project/lupa/) installed, run `python Tests/peers.py` to simulate host and guest messages. Both suites run offline.
