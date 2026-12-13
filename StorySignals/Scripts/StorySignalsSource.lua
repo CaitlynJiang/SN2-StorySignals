@@ -267,6 +267,13 @@ function M.new(api)
             end
             return p,status
         end
+        if api.relay then
+            local ok,p,origin=pcall(api.relay.resolve,path,state,me)
+            if ok and origin then
+                if p and direct and addr(p)~=addr(direct) then return finish(nil,"source-conflict") end
+                return finish(p,origin)
+            end
+        end
         if direct then
             if not is(direct,ENGINE.."PlayerState") then return finish(nil,"not-player") end
             if try(world,direct)~=try(world,me) then return finish(nil,"world-changed") end

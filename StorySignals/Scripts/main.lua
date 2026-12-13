@@ -1,4 +1,4 @@
--- Story Signals 0.2.2 | Co-op test build for Subnautica 2.
+-- Story Signals 0.2.3 | Co-op test build for Subnautica 2.
 -- Public interface only. Never loads soft assets, edits a save or consumes an event.
 local helpers = require("UEHelpers")
 local story = require("StorySignalsEntries")
@@ -8,7 +8,7 @@ local PATH = "/Game/Blueprints/UI/HUD/Notifications/WBP_Notification.WBP_Notific
 local SYSTEM = "/Script/UWENotifications.UWENotificationSystemViewModel:"
 local PREFIX = "[StorySignals] "
 local states, hooks, warned = {}, {}, {}
-local detail,sources
+local detail,sources,relay
 local armed, sweepPending, count = false, false, 0
 local sampleMeters, showDistance = nil, config.showDistance == true
 local lastEvent = "none"
@@ -127,6 +127,11 @@ local function resolve(widget, vm, state)
     -- Do not finish a pending name against a different player or entry.
     if state.waiting and (state.waiting~=addr(player) or state.entry~=path) then
         return nil, "source-changed"
+    end
+    if relay and not state.sent then
+        state.sent=true
+        local ok=pcall(relay.publish,path,player,me)
+        if not ok then warn("relay-send","Relay unavailable, kept local attribution.") end
     end
     -- Use the notification's own source, never the recipient or the nearest diver.
     -- Self discoveries are credited in the PDA but keep the native HUD.
@@ -412,7 +417,7 @@ local function bindSources()
     if sources then return end
     local ok,instance=pcall(function()
         return require("StorySignalsSource").new({
-            helpers=helpers,story=story,config=config,alive=alive,try=try,addr=addr,
+            relay=relay,helpers=helpers,story=story,config=config,alive=alive,try=try,addr=addr,
             deref=deref,assetPath=assetPath,hash=require("StorySignalsIdentity").digest,
             warn=warn,log=log,hook=hookOnce,sweep=queueSweep
         })
@@ -424,6 +429,17 @@ local function bindSources()
 end
 local function bootstrap()
     bindWidgets()
+    if not relay then
+        local ok,mod=pcall(function()
+            return require("StorySignalsRelay").new({
+                helpers=helpers,story=story,alive=alive,try=try,addr=addr,text=text,
+                hash=require("StorySignalsIdentity").digest,hook=hookOnce,log=log,
+                sweep=queueSweep,warn=warn
+            })
+        end)
+        if ok then relay=mod else warn("net-load","Relay unavailable. Check StorySignalsRelay.lua") end
+    end
+    if relay then try(relay.bind) end
     bindSources()
     hookOnce("/Script/Engine.PlayerState:OnRep_PlayerName",noOverride,onPlayerName)
     hookOnce(SYSTEM.."OnNotificationStarted",onStart("start"),onPost)
@@ -434,7 +450,7 @@ local function status()
     if sources then try(sources.refresh) end
     local num=0
     for _ in pairs(hooks) do num=num+1 end
-    return "v0.2.2  hooks="..num.."  seen="..count.."  test="..(armed and "armed" or "off").."  distance="..(showDistance and "on" or "off").."  last="..lastEvent
+    return "v0.2.3  hooks="..num.."  seen="..count.."  test="..(armed and "armed" or "off").."  distance="..(showDistance and "on" or "off").."  last="..lastEvent
 end
 local function command(name,run)
     local ok=pcall(RegisterConsoleCommandHandler,name,function(_,params,ar)
@@ -448,6 +464,32 @@ local function command(name,run)
     if not ok then warn("cmd-"..name,"Console command unavailable: "..name) end
 end
 command("ss_status",function() return status() end)
+command("ss_net",function() return relay and relay.status() or "Relay unavailable." end)
+command("ss_ping",function() return relay and relay.ping() or "Relay unavailable." end)
+command("ss_players",function()
+    local roster=helpers.GetAllPlayerStates() or {}
+    local me
+    for _,p in ipairs(roster) do
+        if alive(p) and try(function() return p:GetTeamMemberViewModel().IsLocalPlayer end)==true then me=p;break end
+    end
+    if not me then
+        local pc=try(helpers.GetPlayerController)
+        if alive(pc) and pc:IsLocalPlayerController() then me=pc.PlayerState end
+    end
+    if not alive(me) then return "Local player not ready." end
+    local lines={}
+    for _,p in ipairs(roster) do
+        if alive(p) then
+            local self=addr(p)==addr(me)
+            local m=not self and try(memberDistance,p,me)
+            local name=cleanName(text(try(function() return p:GetPlayerName() end))) or "?"
+            local c=try(function() return p:GetPlayerColor() end)
+            local hex=try(function() return ("#%02X%02X%02X"):format(c.R,c.G,c.B) end)
+            lines[#lines+1]=name.."  "..(hex or "?").."  "..(self and "self" or (m and m.." m" or "distance unknown"))
+        end
+    end
+    return #lines>0 and table.concat(lines,"\n") or "Roster unavailable."
+end)
 command("ss_trace",function()
     if not sources then return "Source module unavailable." end
     if not config.diagnostics then return "Diagnostics disabled." end
@@ -478,7 +520,7 @@ command("ss_cancel",function()
 end)
 ExecuteInGameThread(function()
     bootstrap()
-    log("Loaded "..status().." | ss_test, ss_cancel, ss_status, ss_distance, ss_pda, ss_trace")
+    log("Loaded "..status().." | ss_test, ss_cancel, ss_status, ss_distance, ss_pda, ss_trace, ss_ping, ss_net, ss_players")
 end)
 -- The notification BP may first be loaded after the game enters a world.
 try(NotifyOnNewObject,"/Script/UWENotifications.UWENotificationViewModel",function()
