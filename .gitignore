@@ -16,6 +16,9 @@ UE4SS_ObjectDump*.txt
 *.zip
 
 # Local environment
+__pycache__/
+*.pyc
+.venv/
 .env
 .env.*
 .idea/
